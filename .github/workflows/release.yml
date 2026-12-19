@@ -23,7 +23,6 @@ jobs:
             https://github.com/mstorsjo/llvm-mingw/releases/download/20261117/llvm-mingw-20261117-ucrt-macos-universal.tar.xz
           mkdir -p "$RUNNER_TEMP/llvm-mingw"
           tar -xJf "$RUNNER_TEMP/llvm-mingw.tar.xz" --strip-components=1 -C "$RUNNER_TEMP/llvm-mingw"
-          echo "$RUNNER_TEMP/llvm-mingw/bin" >> "$GITHUB_PATH"
 
       - name: Fetch latest Blacksmith SDK
         run: |
