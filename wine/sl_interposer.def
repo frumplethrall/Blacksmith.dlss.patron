@@ -1,0 +1,16 @@
+LIBRARY sl.interposer.dll
+EXPORTS
+    slInit
+    slShutdown
+    slIsFeatureSupported
+    slIsFeatureLoaded
+    slSetFeatureLoaded
+    slSetVulkanInfo
+    slSetConstants
+    slSetTag
+    slAllocateResources
+    slFreeResources
+    slEvaluateFeature
+    slGetFeatureFunction
+    slGetNativeInterface
+    slUpgradeInterface

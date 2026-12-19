@@ -8,11 +8,13 @@
  * Rule 6: ZERO mutable globals.
  */
 #include "p_dlss_contract.h"
+#include "bs_abi_guest_rpc.h"
 #include "bs_forge_runtime_contract.h"
 #include "bs_bellows_lock.h"
 #include "bs_bellows_mem_ops.h"
 #include "bs_forge_frame_contract.h"
 #include "bs_forge_polish_contract.h"
+#include "p_dlss_rpc.h"
 
 #include <string.h>
 
@@ -32,7 +34,8 @@ typedef struct dlss_patron_ctx {
     const bs_forge_polish_service_v1_t *polish;
     bs_lock_t                           lock;
     dlss_ctx_slot_t                     ctxs[P_DLSS_MAX_CTXS];
-    p_dlss_service_v1_t                service;
+    p_dlss_service_v1_t                 service;
+    bs_guest_rpc_service_v1_t           rpc_service;
 } dlss_patron_ctx_t;
 
 static void dlss_set_cas(const dlss_patron_ctx_t *s, uint32_t enable, float sharpness) {
@@ -248,6 +251,114 @@ static int dlss_execute_direct(void *ctx, struct bs_core_cmd_enc *enc_or_null,
                ? BS_FORGE_OK : BS_FORGE_ERR_INVALID;
 }
 
+typedef int (*dlss_rpc_fn_t)(dlss_patron_ctx_t *s, const void *in_buf, uint32_t in_len,
+                             void *out_buf, uint32_t out_cap, uint32_t *out_len);
+
+static int dlss_rpc_get_caps(dlss_patron_ctx_t *s, const void *in_buf, uint32_t in_len,
+                             void *out_buf, uint32_t out_cap, uint32_t *out_len) {
+    (void)in_buf; (void)in_len;
+    if (!out_buf || out_cap < (uint32_t)sizeof(p_dlss_rpc_caps_t)) return BS_FORGE_ERR_INVALID;
+    p_dlss_rpc_caps_t caps = { 0u, 0u, 0u, 0u };
+    int rc = dlss_get_caps(s, &caps.sr_supported, &caps.rr_supported, &caps.fg_supported);
+    if (rc != BS_FORGE_OK) return rc;
+    (void)bs_mem_copy(NULL, out_buf, out_cap, &caps, sizeof(caps));
+    if (out_len) *out_len = (uint32_t)sizeof(caps);
+    return BS_FORGE_OK;
+}
+
+static int dlss_rpc_opt_settings(dlss_patron_ctx_t *s, const void *in_buf, uint32_t in_len,
+                                 void *out_buf, uint32_t out_cap, uint32_t *out_len) {
+    if (!in_buf || in_len < (uint32_t)sizeof(p_dlss_rpc_opt_in_t) ||
+        !out_buf || out_cap < (uint32_t)sizeof(p_dlss_rpc_opt_out_t)) {
+        return BS_FORGE_ERR_INVALID;
+    }
+    p_dlss_rpc_opt_in_t req;
+    (void)bs_mem_copy(NULL, &req, sizeof(req), in_buf, sizeof(req));
+    p_dlss_rpc_opt_out_t rep = { 0u, 0u, 0.0f, 0u };
+    int rc = dlss_get_optimal_settings(s, req.out_w, req.out_h, req.quality,
+                                       &rep.render_w, &rep.render_h, &rep.mip_bias);
+    if (rc != BS_FORGE_OK) return rc;
+    (void)bs_mem_copy(NULL, out_buf, out_cap, &rep, sizeof(rep));
+    if (out_len) *out_len = (uint32_t)sizeof(rep);
+    return BS_FORGE_OK;
+}
+
+static int dlss_rpc_create_feat(dlss_patron_ctx_t *s, const void *in_buf, uint32_t in_len,
+                                void *out_buf, uint32_t out_cap, uint32_t *out_len) {
+    if (!in_buf || in_len < (uint32_t)sizeof(p_dlss_rpc_create_t) ||
+        !out_buf || out_cap < (uint32_t)sizeof(p_dlss_rpc_handle_t)) {
+        return BS_FORGE_ERR_INVALID;
+    }
+    p_dlss_rpc_create_t req;
+    (void)bs_mem_copy(NULL, &req, sizeof(req), in_buf, sizeof(req));
+    p_dlss_create_desc_t cd = {
+        req.feature, req.render_w, req.render_h, req.output_w, req.output_h,
+        req.quality, req.flags, req.color_mtl_fmt, req.output_mtl_fmt,
+        req.depth_mtl_fmt, req.motion_mtl_fmt, req.diffuse_albedo_mtl_fmt,
+        req.specular_albedo_mtl_fmt, req.normal_mtl_fmt, req.roughness_mtl_fmt
+    };
+    p_dlss_rpc_handle_t rep = { 0u };
+    int rc = dlss_create_feature(s, &cd, &rep.handle);
+    if (rc != BS_FORGE_OK) return rc;
+    (void)bs_mem_copy(NULL, out_buf, out_cap, &rep, sizeof(rep));
+    if (out_len) *out_len = (uint32_t)sizeof(rep);
+    return BS_FORGE_OK;
+}
+
+static int dlss_rpc_release_feat(dlss_patron_ctx_t *s, const void *in_buf, uint32_t in_len,
+                                 void *out_buf, uint32_t out_cap, uint32_t *out_len) {
+    (void)out_buf; (void)out_cap; (void)out_len;
+    if (!in_buf || in_len < (uint32_t)sizeof(p_dlss_rpc_handle_t)) return BS_FORGE_ERR_INVALID;
+    p_dlss_rpc_handle_t req;
+    (void)bs_mem_copy(NULL, &req, sizeof(req), in_buf, sizeof(req));
+    dlss_release_feature(s, req.handle);
+    return BS_FORGE_OK;
+}
+
+static int dlss_rpc_prepare_eval(dlss_patron_ctx_t *s, const void *in_buf, uint32_t in_len,
+                                 void *out_buf, uint32_t out_cap, uint32_t *out_len) {
+    if (!in_buf || in_len < (uint32_t)sizeof(p_dlss_rpc_eval_t) ||
+        !out_buf || out_cap < (uint32_t)sizeof(bs_core_fx_encode_t)) {
+        return BS_FORGE_ERR_INVALID;
+    }
+    p_dlss_rpc_eval_t req;
+    (void)bs_mem_copy(NULL, &req, sizeof(req), in_buf, sizeof(req));
+    p_dlss_eval_desc_t ev = {
+        req.feature_handle, req.color_slot, req.color_gen,
+        req.prev_color_slot, req.prev_color_gen, req.output_slot, req.output_gen,
+        req.depth_slot, req.depth_gen, req.motion_slot, req.motion_gen,
+        req.diffuse_albedo_slot, req.diffuse_albedo_gen,
+        req.specular_albedo_slot, req.specular_albedo_gen,
+        req.normal_slot, req.normal_gen, req.roughness_slot, req.roughness_gen,
+        req.jitter_x, req.jitter_y, req.mv_scale_x, req.mv_scale_y,
+        req.pre_exposure, req.delta_time, req.near_plane, req.far_plane,
+        req.fov_rad, req.aspect_ratio, req.reset, req.sharpness,
+        req.input_content_w, req.input_content_h
+    };
+    bs_core_fx_encode_t fxp;
+    int rc = dlss_prepare_eval(s, &ev, &fxp);
+    if (rc != BS_FORGE_OK) return rc;
+    (void)bs_mem_copy(NULL, out_buf, out_cap, &fxp, sizeof(fxp));
+    if (out_len) *out_len = (uint32_t)sizeof(fxp);
+    return BS_FORGE_OK;
+}
+
+static const dlss_rpc_fn_t kDlssRpcOps[P_DLSS_RPC_OP_COUNT] = {
+    [P_DLSS_RPC_OP_GET_CAPS]     = dlss_rpc_get_caps,
+    [P_DLSS_RPC_OP_OPT_SETTINGS] = dlss_rpc_opt_settings,
+    [P_DLSS_RPC_OP_CREATE_FEAT]  = dlss_rpc_create_feat,
+    [P_DLSS_RPC_OP_RELEASE_FEAT] = dlss_rpc_release_feat,
+    [P_DLSS_RPC_OP_PREPARE_EVAL] = dlss_rpc_prepare_eval,
+};
+
+static int dlss_rpc_call(void *ctx, uint32_t sub_op, const void *in_buf, uint32_t in_len,
+                         void *out_buf, uint32_t out_cap, uint32_t *out_len) {
+    dlss_patron_ctx_t *s = (dlss_patron_ctx_t *)ctx;
+    if (out_len) *out_len = 0u;
+    if (!s || sub_op >= P_DLSS_RPC_OP_COUNT || !kDlssRpcOps[sub_op]) return BS_FORGE_ERR_INVALID;
+    return kDlssRpcOps[sub_op](s, in_buf, in_len, out_buf, out_cap, out_len);
+}
+
 static int dlss_patron_init(const bs_forge_services_v1_t *svc, void **out_ctx) {
     if (!svc || !out_ctx || !svc->lookup_service) return BS_FORGE_ERR_INVALID;
     const bs_forge_polish_service_v1_t *ps = bs_forge_lookup_polish_v1(svc);
@@ -272,6 +383,12 @@ static int dlss_patron_init(const bs_forge_services_v1_t *svc, void **out_ctx) {
     s->service.prepare_eval         = dlss_prepare_eval;
     s->service.execute_direct       = dlss_execute_direct;
 
+    s->rpc_service.size        = (uint32_t)sizeof(s->rpc_service);
+    s->rpc_service.abi_version = BS_GUEST_RPC_ABI_V1;
+    s->rpc_service.ctx         = s;
+    s->rpc_service.call        = dlss_rpc_call;
+    s->rpc_service.exec_batch  = NULL;
+
     if (svc->size >= (uint32_t)sizeof(bs_forge_services_v1_t) && svc->register_capability) {
         bs_cap_desc_v1_t cap = {
             (uint32_t)sizeof(bs_cap_desc_v1_t), BS_CAP_DOMAIN_POLISH,
@@ -279,6 +396,12 @@ static int dlss_patron_init(const bs_forge_services_v1_t *svc, void **out_ctx) {
             BS_CAP_PRIO_BUILTIN, BS_FORGE_ABI_VERSION, 0u, &s->service
         };
         (void)svc->register_capability(svc->host_ctx, svc->self_service_id, &cap);
+        bs_cap_desc_v1_t rpc_cap = {
+            (uint32_t)sizeof(bs_cap_desc_v1_t), BS_CAP_DOMAIN_POLISH,
+            P_DLSS_RPC_CAP_NAME, "dlss.rpc.3.5", BS_CAP_VERSION(3u, 5u, 0u),
+            BS_CAP_PRIO_BUILTIN, BS_GUEST_RPC_ABI_V1, 0u, &s->rpc_service
+        };
+        (void)svc->register_capability(svc->host_ctx, svc->self_service_id, &rpc_cap);
     }
 
     *out_ctx = s;
@@ -306,6 +429,7 @@ static void *dlss_patron_query_service(void *ctx, const char *service_name) {
     dlss_patron_ctx_t *s = (dlss_patron_ctx_t *)ctx;
     if (!s || !service_name) return NULL;
     if (strcmp(service_name, P_DLSS_SERVICE_NAME) == 0) return &s->service;
+    if (strcmp(service_name, P_DLSS_RPC_CAP_NAME) == 0) return &s->rpc_service;
     return NULL;
 }
 

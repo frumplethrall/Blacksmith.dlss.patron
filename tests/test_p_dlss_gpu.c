@@ -6,12 +6,14 @@
  * strictly through Forge doorways under MTL_DEBUG_LAYER=1.
  */
 #include "p_dlss_contract.h"
+#include "bs_abi_guest_rpc.h"
 #include "bs_shopkeep_host.h"
 #include "bs_bellows_mem_ops.h"
 #include "bs_forge_display_contract.h"
 #include "bs_forge_frame_contract.h"
 #include "bs_forge_resource_contract.h"
 #include "bs_forge_sync_contract.h"
+#include "p_dlss_rpc.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -305,6 +307,48 @@ int main(void) {
             } else {
                 printf("[PASS] T6_DLSS_CONTEXT_BUDGET: capped at %u contexts (<=16)\n", cap_n);
             }
+        }
+
+        /* T7: Generic Guest RPC capability ("guest.rpc.dlss") end-to-end contract */
+        {
+            int rpc_ok = 0;
+            bs_cap_info_v1_t rinfo;
+            bs_mem_zero(NULL, &rinfo, sizeof(rinfo));
+            const bs_guest_rpc_service_v1_t *rpc =
+                (bs_host_resolve_capability(host, BS_CAP_DOMAIN_POLISH, P_DLSS_RPC_CAP_NAME, &rinfo) == BS_FORGE_OK)
+                    ? (const bs_guest_rpc_service_v1_t *)rinfo.service_ptr : NULL;
+            if (rpc && rpc->size >= (uint32_t)sizeof(*rpc) && rpc->abi_version == BS_GUEST_RPC_ABI_V1 && rpc->call) {
+                p_dlss_rpc_caps_t rcaps = { 0u, 0u, 0u, 0u };
+                p_dlss_rpc_opt_in_t oin = { 1920u, 1080u, P_DLSS_QUAL_MAX_QUALITY, 0u };
+                p_dlss_rpc_opt_out_t oout = { 0u, 0u, 0.0f, 0u };
+                p_dlss_rpc_create_t cr = { 0 };
+                cr.feature = P_DLSS_FEATURE_SR;
+                cr.render_w = 128u; cr.render_h = 128u;
+                cr.output_w = 256u; cr.output_h = 256u;
+                cr.quality = P_DLSS_QUAL_MAX_PERF;
+                cr.flags = P_DLSS_FLAG_DEPTH_INVERTED;
+                p_dlss_rpc_handle_t rh = { 0u };
+                uint32_t olen = 0u;
+                if (rpc->call(rpc->ctx, P_DLSS_RPC_OP_GET_CAPS, NULL, 0u, &rcaps, sizeof(rcaps), &olen) == BS_FORGE_OK &&
+                    rcaps.sr_supported &&
+                    rpc->call(rpc->ctx, P_DLSS_RPC_OP_OPT_SETTINGS, &oin, sizeof(oin), &oout, sizeof(oout), &olen) == BS_FORGE_OK &&
+                    oout.render_w == 1280u && oout.render_h == 720u && oout.mip_bias < -0.4f &&
+                    rpc->call(rpc->ctx, P_DLSS_RPC_OP_CREATE_FEAT, &cr, sizeof(cr), &rh, sizeof(rh), &olen) == BS_FORGE_OK &&
+                    rh.handle != 0u) {
+                    p_dlss_rpc_eval_t ev = { 0 };
+                    ev.feature_handle = rh.handle; ev.color_slot = 1u; ev.output_slot = 2u;
+                    ev.mv_scale_x = 1.0f; ev.mv_scale_y = 1.0f; ev.pre_exposure = 1.0f; ev.reset = 1u;
+                    bs_core_fx_encode_t fxp;
+                    bs_mem_zero(NULL, &fxp, sizeof(fxp));
+                    if (rpc->call(rpc->ctx, P_DLSS_RPC_OP_PREPARE_EVAL, &ev, sizeof(ev), &fxp, sizeof(fxp), &olen) == BS_FORGE_OK &&
+                        olen == sizeof(fxp) && (fxp.fx_slot & BS_POLISH_FX_ID_TAG) != 0u &&
+                        rpc->call(rpc->ctx, P_DLSS_RPC_OP_RELEASE_FEAT, &rh, sizeof(rh), NULL, 0u, NULL) == BS_FORGE_OK) {
+                        rpc_ok = 1;
+                    }
+                }
+            }
+            if (!rpc_ok) { fprintf(stderr, "[FAIL] T7_GUEST_RPC\n"); fails++; }
+            else         { printf("[PASS] T7_GUEST_RPC: guest.rpc.dlss caps/opt/create/prepare/release exact\n"); }
         }
 
         bs_mem_host_free(NULL, px);

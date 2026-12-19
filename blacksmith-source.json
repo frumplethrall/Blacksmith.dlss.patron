@@ -1,0 +1,27 @@
+{
+  "schema": "blacksmith.source.v1",
+  "kind": "patron",
+  "id": "dlss",
+  "name": "NVIDIA DLSS / Streamline Patron",
+  "description": "Translates NVIDIA DLSS 2/3/3.5 and Streamline calls onto Apple Silicon MetalFX temporal upscaling and frame interpolation.",
+  "owner": "frumplethrall",
+  "repo": "frumplethrall/Blacksmith.dlss.patron",
+  "homepage": "https://github.com/frumplethrall/Blacksmith.dlss.patron",
+  "version": "0.2.0.0",
+  "abi_gen": 4,
+  "min_sdk_version": "0.4.0.0",
+  "provides": [
+    "polish.dlss",
+    "guest.rpc.dlss"
+  ],
+  "requires": [],
+  "assets": [
+    {
+      "role": "patron",
+      "filename": "dlss.patron.zip",
+      "url": "https://github.com/frumplethrall/Blacksmith.dlss.patron/releases/latest/download/dlss.patron.zip",
+      "sha256": "",
+      "bytes": 0
+    }
+  ]
+}
