@@ -95,19 +95,20 @@ $(WINE_X64)/_nvngx.dll: $(OBJ)/x64_bs_wine_patron_bridge.o $(OBJ)/x64_p_ngx_para
 $(WINE_X64)/sl.interposer.dll: $(OBJ)/x64_bs_wine_patron_bridge.o $(OBJ)/x64_p_streamline_pe.o wine/sl_interposer.def | $(WINE_X64)
 	"$(BS_PE_X64_CC)" $(BS_PE_CFLAGS) $(BS_PE_X64_LDFLAGS) $^ -o $@
 
-$(BUNDLE_BIN): $(OBJS) $(ENTRY_OBJ) $(BS_SDK_HOST_LIB_MK) $(WINE_ALL_DLLS) wine/dlss_wine.conf | $(BUILD)
+$(BUNDLE_BIN): $(OBJS) $(ENTRY_OBJ) $(BS_SDK_HOST_LIB_MK) $(WINE_ALL_DLLS) wine/dlss_wine.conf dlss.test | $(BUILD)
 	$(BS_CC) $(BS_PATRON_LDFLAGS) -o $(OBJ)/$(PATRON_NAME).bin $(OBJS) $(ENTRY_OBJ) "$(BS_SDK_HOST_LIB)"
 	"$(BS_SDK_PACK)" --name "$(PATRON_NAME)" --bin "$(OBJ)/$(PATRON_NAME).bin" --out "$(BUNDLE)" \
 		--title "$(PATRON_TITLE)" --version "$(PATRON_VERSION)" \
 		--min-sdk "$(BS_SDK_VERSION)" \
 		--provides "$(PATRON_PROVIDES)" --requires "$(PATRON_REQUIRES)" \
-		--wine-dir "$(WINE_DIR)" --wine-conf "wine/dlss_wine.conf"
+		--wine-dir "$(WINE_DIR)" --wine-conf "wine/dlss_wine.conf" --test "dlss.test"
 	@rm -f "$(OBJ)/$(PATRON_NAME).bin"
 
 audit: all
 	@test -f $(BUNDLE_BIN) || { echo "[FAIL] missing $(BUNDLE_BIN)"; exit 1; }
 	@test -f $(BUNDLE)/Contents/Info.plist || { echo "[FAIL] missing Info.plist"; exit 1; }
 	@test -f $(BUNDLE)/Contents/Resources/manifest.conf || { echo "[FAIL] missing manifest.conf"; exit 1; }
+	@test -f $(BUNDLE)/Contents/Resources/dlss.test || { echo "[FAIL] missing dlss.test"; exit 1; }
 	@grep -qx 'version = $(PATRON_VERSION)' $(BUNDLE)/Contents/Resources/manifest.conf || { echo "[FAIL] manifest version != $(PATRON_VERSION)"; exit 1; }
 	@grep -qx 'min_sdk_version = $(BS_SDK_VERSION)' $(BUNDLE)/Contents/Resources/manifest.conf || { echo "[FAIL] manifest min_sdk_version != $(BS_SDK_VERSION)"; exit 1; }
 	@[ "$$(plutil -extract BSFullVersion raw $(BUNDLE)/Contents/Info.plist 2>/dev/null)" = "$(PATRON_VERSION)" ] || { echo "[FAIL] Info.plist BSFullVersion != $(PATRON_VERSION)"; exit 1; }

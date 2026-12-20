@@ -1,0 +1,9 @@
+# Blacksmith Patron Self-Test Profile — dlss.patron
+schema = 1
+name = NVIDIA DLSS / MetalFX Temporal Upscaler
+kind = upscaler
+capability = selftest.gfx.dlss
+requires =
+stage_ms = 2600
+show_huds = 1
+description = Upscales a half-resolution rotating RGB triangle through DLSS and MetalFX Temporal.
