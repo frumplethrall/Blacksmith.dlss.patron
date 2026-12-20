@@ -12,8 +12,13 @@
 #include "bs_forge_runtime_contract.h"
 #include "bs_bellows_lock.h"
 #include "bs_bellows_mem_ops.h"
+#include "bs_forge_display_contract.h"
 #include "bs_forge_frame_contract.h"
 #include "bs_forge_polish_contract.h"
+#include "bs_forge_resource_contract.h"
+#include "bs_forge_sync_contract.h"
+#include "bs_forge_temper_contract.h"
+#include "bs_nibbler.h"
 #include "p_dlss_rpc.h"
 
 #include <string.h>
@@ -30,12 +35,18 @@ typedef struct dlss_ctx_slot {
 } dlss_ctx_slot_t;
 
 typedef struct dlss_patron_ctx {
-    bs_forge_services_v1_t              svc;
-    const bs_forge_polish_service_v1_t *polish;
-    bs_lock_t                           lock;
-    dlss_ctx_slot_t                     ctxs[P_DLSS_MAX_CTXS];
-    p_dlss_service_v1_t                 service;
-    bs_guest_rpc_service_v1_t           rpc_service;
+    bs_forge_services_v1_t                svc;
+    const bs_forge_polish_service_v1_t   *polish;
+    const bs_forge_frame_service_v1_t    *frame;
+    const bs_forge_resource_service_v1_t *res;
+    const bs_forge_display_service_v1_t  *disp;
+    const bs_forge_sync_service_v1_t     *sync;
+    const bs_forge_temper_service_v1_t   *temper;
+    bs_nibbler_t                         *nib;
+    bs_lock_t                             lock;
+    dlss_ctx_slot_t                       ctxs[P_DLSS_MAX_CTXS];
+    p_dlss_service_v1_t                   service;
+    bs_guest_rpc_service_v1_t             rpc_service;
 } dlss_patron_ctx_t;
 
 static void dlss_set_cas(const dlss_patron_ctx_t *s, uint32_t enable, float sharpness) {
@@ -92,6 +103,13 @@ static int dlss_create_feature(void *ctx, const p_dlss_create_desc_t *desc, uint
     if (!s || !s->polish || !desc || !out_handle || desc->output_w == 0u || desc->output_h == 0u) {
         return BS_FORGE_ERR_INVALID;
     }
+    if (s->temper && s->temper->vt && s->temper->vt->validate_tex_dims &&
+        !s->temper->vt->validate_tex_dims(s->temper->temper, BS_TEMPER_TEX_DIM_2D,
+                                          desc->output_w, desc->output_h, 1u)) {
+        if (s->nib) bs_nibbler_fault(s->nib, "patron.dlss", BS_NIB_LEVEL_ERROR, "temper_dim_oob",
+                                     "dlss_create_feature", desc->output_w, desc->output_h, 0u, NULL, 0u);
+        return BS_FORGE_ERR_INVALID;
+    }
     *out_handle = 0u;
 
     uint32_t rw = desc->render_w, rh = desc->render_h;
@@ -139,6 +157,8 @@ static int dlss_create_feature(void *ctx, const p_dlss_create_desc_t *desc, uint
     bs_fx_id fid = s->polish->vt->fx_create(s->polish->polish, &fxd);
     if (!BS_FX_ID_IS_VALID(fid)) {
         bs_lock_unlock(&s->lock);
+        if (s->nib) bs_nibbler_fault(s->nib, "patron.dlss", BS_NIB_LEVEL_ERROR, "fx_create_failed",
+                                     "dlss_create_feature", fxd.output_w, fxd.output_h, 0u, NULL, desc->feature);
         return BS_FORGE_ERR_INVALID;
     }
     s->ctxs[idx].in_use        = 1u;
@@ -235,9 +255,11 @@ static int dlss_execute_direct(void *ctx, struct bs_core_cmd_enc *enc_or_null,
                                const bs_anvil_polish_fx_ids_t *tex_ids,
                                const p_dlss_eval_desc_t *ev) {
     dlss_patron_ctx_t *s = (dlss_patron_ctx_t *)ctx;
-    if (!s || !s->polish || !tex_ids || !ev) return BS_FORGE_ERR_INVALID;
-    const bs_forge_frame_service_v1_t *fs = bs_forge_lookup_frame_v1(&s->svc);
-    if (!fs || !fs->vt->emit_polish_fx || !fs->vt->enc_primary) return BS_FORGE_ERR_INVALID;
+    if (!s || !s->polish || !s->frame || !s->frame->vt->emit_polish_fx || !s->frame->vt->enc_primary ||
+        !tex_ids || !ev) {
+        return BS_FORGE_ERR_INVALID;
+    }
+    const bs_forge_frame_service_v1_t *fs = s->frame;
 
     bs_core_fx_encode_t fxp;
     int rc = dlss_prepare_eval(ctx, ev, &fxp);
@@ -371,6 +393,12 @@ static int dlss_patron_init(const bs_forge_services_v1_t *svc, void **out_ctx) {
     if (!s) return BS_FORGE_ERR_NOMEM;
     s->svc    = *svc;
     s->polish = ps;
+    s->frame  = bs_forge_lookup_frame_v1(svc);
+    s->res    = bs_forge_lookup_resource_v1(svc);
+    s->disp   = bs_forge_lookup_display_v1(svc);
+    s->sync   = bs_forge_lookup_sync_v1(svc);
+    s->temper = bs_forge_lookup_temper_v1(svc);
+    s->nib    = bs_forge_lookup_nibbler_v1(svc);
     s->lock   = (bs_lock_t)BS_LOCK_INIT;
 
     s->service.size                 = (uint32_t)sizeof(s->service);
@@ -392,14 +420,14 @@ static int dlss_patron_init(const bs_forge_services_v1_t *svc, void **out_ctx) {
     if (svc->size >= (uint32_t)sizeof(bs_forge_services_v1_t) && svc->register_capability) {
         bs_cap_desc_v1_t cap = {
             (uint32_t)sizeof(bs_cap_desc_v1_t), BS_CAP_DOMAIN_POLISH,
-            "polish.dlss", "dlss.builtin.3.5", BS_CAP_VERSION(3u, 5u, 0u),
-            BS_CAP_PRIO_BUILTIN, BS_FORGE_ABI_VERSION, 0u, &s->service
+            "polish.dlss", "dlss.patron.3.5", BS_CAP_VERSION(3u, 5u, 0u),
+            BS_CAP_PRIO_DROPIN, BS_FORGE_ABI_VERSION, 0u, &s->service
         };
         (void)svc->register_capability(svc->host_ctx, svc->self_service_id, &cap);
         bs_cap_desc_v1_t rpc_cap = {
             (uint32_t)sizeof(bs_cap_desc_v1_t), BS_CAP_DOMAIN_POLISH,
             P_DLSS_RPC_CAP_NAME, "dlss.rpc.3.5", BS_CAP_VERSION(3u, 5u, 0u),
-            BS_CAP_PRIO_BUILTIN, BS_GUEST_RPC_ABI_V1, 0u, &s->rpc_service
+            BS_CAP_PRIO_DROPIN, BS_GUEST_RPC_ABI_V1, 0u, &s->rpc_service
         };
         (void)svc->register_capability(svc->host_ctx, svc->self_service_id, &rpc_cap);
     }
