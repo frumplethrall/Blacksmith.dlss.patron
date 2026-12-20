@@ -20,6 +20,7 @@
 #include "bs_forge_temper_contract.h"
 #include "bs_nibbler.h"
 #include "p_dlss_rpc.h"
+#include "p_dlss_selftest.h"
 
 #include <string.h>
 
@@ -47,6 +48,7 @@ typedef struct dlss_patron_ctx {
     dlss_ctx_slot_t                       ctxs[P_DLSS_MAX_CTXS];
     p_dlss_service_v1_t                   service;
     bs_guest_rpc_service_v1_t             rpc_service;
+    p_dlss_selftest_t                     selftest;
 } dlss_patron_ctx_t;
 
 static void dlss_set_cas(const dlss_patron_ctx_t *s, uint32_t enable, float sharpness) {
@@ -430,6 +432,7 @@ static int dlss_patron_init(const bs_forge_services_v1_t *svc, void **out_ctx) {
             BS_CAP_PRIO_DROPIN, BS_GUEST_RPC_ABI_V1, 0u, &s->rpc_service
         };
         (void)svc->register_capability(svc->host_ctx, svc->self_service_id, &rpc_cap);
+        p_dlss_selftest_register(&s->selftest, svc, &s->service, s->frame, s->res, s->disp, s->sync);
     }
 
     *out_ctx = s;
@@ -439,6 +442,7 @@ static int dlss_patron_init(const bs_forge_services_v1_t *svc, void **out_ctx) {
 static void dlss_patron_shutdown(void *ctx) {
     dlss_patron_ctx_t *s = (dlss_patron_ctx_t *)ctx;
     if (!s) return;
+    p_dlss_selftest_cleanup(&s->selftest);
     dlss_set_cas(s, 0u, 0.0f);
     if (s->polish) {
         bs_lock_lock(&s->lock);

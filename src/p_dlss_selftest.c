@@ -58,9 +58,9 @@ static int dlss_st_render(void *vctx, const bs_selftest_gfx_frame_req_t *req, bs
     if (st->out_w != req->width || st->out_h != req->height || !st->feat_h) {
         p_dlss_selftest_cleanup(st);
         uint32_t iw = (req->width / 2u >= 64u) ? (req->width / 2u) : req->width, ih = (req->height / 2u >= 64u) ? (req->height / 2u) : req->height;
-        st->in_tex = dlss_mk_tex(st->res, iw, ih, BS_CORE_FMT_BGRA8_UNORM, 1u | 2u | 4u);
+        st->in_tex = dlss_mk_tex(st->res, iw, ih, BS_CORE_FMT_BGRA8_UNORM, 1u | 2u | 4u | 8u);
         st->out_tex = dlss_mk_tex(st->res, req->width, req->height, BS_CORE_FMT_BGRA8_UNORM, 1u | 2u | 4u);
-        st->depth_tex = dlss_mk_tex(st->res, iw, ih, 55u, 1u | 4u); st->mv_tex = dlss_mk_tex(st->res, iw, ih, 65u, 1u | 4u);
+        st->depth_tex = dlss_mk_tex(st->res, iw, ih, 55u, 1u | 2u | 4u); st->mv_tex = dlss_mk_tex(st->res, iw, ih, 65u, 1u | 2u | 4u);
         st->bgra = (uint8_t *)bs_mem_host_calloc(NULL, (uint64_t)iw * ih, 4u);
         p_dlss_create_desc_t cd = { P_DLSS_FEATURE_SR, iw, ih, req->width, req->height, P_DLSS_QUAL_MAX_PERF, P_DLSS_FLAG_DEPTH_INVERTED, BS_CORE_FMT_BGRA8_UNORM, BS_CORE_FMT_BGRA8_UNORM, 55u, 65u, 0u, 0u, 0u, 0u };
         if (!BS_TEX_ID_IS_VALID(st->in_tex) || !BS_TEX_ID_IS_VALID(st->out_tex) || !st->bgra || st->dlss->create_feature(st->dlss->ctx, &cd, &st->feat_h) != BS_FORGE_OK) { p_dlss_selftest_cleanup(st); if (detail && dcap) (void)snprintf(detail, dcap, "DLSS MetalFX temporal scaler creation failed"); return -2; }

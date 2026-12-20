@@ -353,6 +353,21 @@ int main(void) {
 
         bs_mem_host_free(NULL, px);
         for (uint32_t i = 0u; i < 13u; i++) res->vt->destroy_tex(res->res, tex[i], 0ull);
+
+        /* T8: DLSS MetalFX Temporal graphics self-test showcase */
+        bs_selftest_showcase_cfg_t sc = { (uint32_t)sizeof(sc), 256u, 256u, 0u, 2u, 100u, 0u, NULL, NULL, NULL };
+        bs_selftest_showcase_report_t rep;
+        int src = bs_host_run_gfx_showcase_on_host(host, &sc, &rep);
+        if (src != BS_FORGE_OK || !rep.passed || rep.stage_count != 1u ||
+            rep.stages[0].non_black_texels == 0u || rep.stages[0].nibbler_faults != 0u) {
+            fprintf(stderr, "[FAIL] T8_DLSS_SELFTEST_SHOWCASE (rc=%d passed=%u stages=%u det='%s')\n",
+                    src, rep.passed, rep.stage_count, rep.stages[0].detail);
+            fails++;
+        } else {
+            printf("[PASS] T8_DLSS_SELFTEST_SHOWCASE: %s (%u/%u px, %s)\n",
+                   rep.stages[0].patron_label, rep.stages[0].non_black_texels,
+                   rep.stages[0].sampled_texels, rep.stages[0].detail);
+        }
     }
 
     bs_host_destroy(host);
