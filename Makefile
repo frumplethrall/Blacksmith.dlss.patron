@@ -25,7 +25,7 @@ WINE_CERT  := $(WINE_DIR)/bs_ngx_root.json
 BUNDLE     := $(BUILD)/$(PATRON_NAME).patron
 BUNDLE_BIN := $(BUNDLE)/Contents/MacOS/$(PATRON_NAME)
 
-C_SRCS     := src/p_dlss_core.c
+C_SRCS     := src/p_dlss_core.c src/p_dlss_selftest.c
 OBJS       := $(patsubst src/%.c,$(OBJ)/%.o,$(C_SRCS))
 ENTRY_OBJ  := $(OBJ)/p_entry_$(PATRON_NAME).o
 LOCAL_INC  := -Iinclude -Isrc -Iwine
