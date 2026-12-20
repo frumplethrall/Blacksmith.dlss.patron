@@ -2,7 +2,7 @@
 
 The **DLSS / Streamline Patron (`dlss.patron`)** translates **NVIDIA DLSS 2 / 3 / 3.5** (`NGX`) and **NVIDIA Streamline** (`sl.interposer.dll`) upscaling and frame-generation calls directly onto Apple Silicon **MetalFX** — letting games with built-in DLSS menus run native Apple MetalFX temporal upscaling and frame interpolation seamlessly on Mac.
 
-- **Patron Version:** `0.2.0.0` (Minimum Blacksmith SDK: `0.4.0.0`, `sdk_abi = 1`)
+- **Patron Version:** `0.2.1.0` (Minimum Blacksmith SDK: `0.4.1.0`, `sdk_abi = 1`)
 - **Provides:** `polish.dlss`, `guest.rpc.dlss`
 - **Requires:** None (Blacksmith Forge Runtime only)
 - **Bundled Wine Payloads:** `_nvngx.dll`, `sl.interposer.dll`, DLL aliases (`nvngx.dll`, `nvngx_dlss.dll`, `nvngx_dlssg.dll`, `nvngx_dlssd.dll`), and Authenticode root cert `bs_ngx_root.json` (`wine_gate = dlss`, `wine_override = native`)

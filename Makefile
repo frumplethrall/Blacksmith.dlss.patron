@@ -11,7 +11,7 @@ include $(subst $(_BS_SP),\$(_BS_SP),$(BLACKSMITH_SDK))/share/blacksmith-sdk.mk
 
 PATRON_NAME     := dlss
 PATRON_TITLE    := NVIDIA DLSS / Streamline Patron
-PATRON_VERSION  := 0.2.0.0
+PATRON_VERSION  := 0.2.1.0
 PATRON_PROVIDES := polish.dlss, guest.rpc.dlss
 PATRON_REQUIRES := 
 
