@@ -34,27 +34,19 @@ flowchart LR
 
 ---
 
-## Installing (Players)
+## Installation & Build
 
-- **Recommended (1-Click):** Open [Blacksmith](https://github.com/frumplethrall/Blacksmith) → **03 PATRONS** → install **NVIDIA DLSS / Streamline Patron**.
-- **Manual:** Download `dlss.patron.zip` from [Releases](https://github.com/frumplethrall/Blacksmith.dlss.patron/releases), unzip `dlss.patron`, and drop it into `~/Library/Application Support/Blacksmith/Patrons/`.
-
----
-
-## Building, Auditing & Testing (Developers)
-
-Built strictly against an installed **[Blacksmith SDK](https://github.com/frumplethrall/Blacksmith.sdk)** (`BLACKSMITH_SDK`, default `~/Library/Application Support/Blacksmith/SDK`) + `llvm-mingw`:
-
-```sh
-make          # build signed build/dlss.patron (MH_BUNDLE + Wine PE DLLs + NGX cert)
-make audit    # verify MH_BUNDLE, 1 export, 0 frameworks, 0 globals, PE DLLs, deep codesign
-make test     # run DLSS / Streamline -> MetalFX GPU tests (MTL_DEBUG_LAYER=1)
-make release  # stage verified Release Build/Patrons/dlss.patron
-make install  # install into ~/Library/Application Support/Blacksmith/Patrons/
-```
+- **Blacksmith App:** Install and update `dlss.patron` from the **Patrons** tab in [Blacksmith.app](https://github.com/frumplethrall/Blacksmith). Blacksmith verifies the release archive against [`blacksmith-source.json`](blacksmith-source.json) before installing into `~/Library/Application Support/Blacksmith/Patrons/`.
+- **Building from Source:** Requires Apple Silicon macOS, an installed [Blacksmith SDK](https://github.com/frumplethrall/Blacksmith.sdk), and `llvm-mingw` for the guest PE shims:
+  ```sh
+  make          # Build signed dlss.patron (MH_BUNDLE + Wine PE shims)
+  make audit    # Verify bundle structure, single export, PE shims, and codesign
+  make test     # Run DLSS / Streamline to MetalFX GPU tests (MTL_DEBUG_LAYER=1)
+  make install  # Install into ~/Library/Application Support/Blacksmith/Patrons/
+  ```
 
 ---
 
-## Valid Source & Releases
+## Licensing
 
-Ships a verified `blacksmith-source.json` (`kind = "patron"`) stamped with live SHA-256 checksums on every GitHub Release for one-click updates in Blacksmith.
+- **Blacksmith NVIDIA DLSS / Streamline Patron (`frumplethrall/Blacksmith.dlss.patron`):** [MIT License](LICENSE). Clean-room ABI translation shim bundling zero proprietary NVIDIA SDK code or binaries (public NVIDIA Streamline interface conventions follow the MIT-licensed Streamline ABI). NVIDIA, DLSS, NGX, and Streamline are trademarks of NVIDIA Corporation; this project is independent and unaffiliated.
