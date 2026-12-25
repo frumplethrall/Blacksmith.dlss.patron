@@ -1,33 +1,36 @@
 # Blacksmith NVIDIA DLSS / Streamline Patron (`frumplethrall/Blacksmith.dlss.patron`)
 
-The **DLSS / Streamline Patron (`dlss.patron`)** translates **NVIDIA DLSS 2 / 3 / 3.5** (`NGX`) and **NVIDIA Streamline** (`sl.interposer.dll`) upscaling and frame-generation calls directly onto Apple Silicon **MetalFX** — letting games with built-in DLSS menus run native Apple MetalFX temporal upscaling and frame interpolation seamlessly on Mac.
+[![Latest Release](https://img.shields.io/github/v/release/frumplethrall/Blacksmith.dlss.patron?display_name=tag&label=Release)](https://github.com/frumplethrall/Blacksmith.dlss.patron/releases/latest)
 
-- **Patron Version:** `0.2.1.0` (Minimum Blacksmith SDK: `0.4.2.0`, `sdk_abi = 1`)
-- **Provides:** `polish.dlss`, `guest.rpc.dlss`
-- **Requires:** None (Blacksmith Forge Runtime only)
-- **Bundled Wine Payloads:** `_nvngx.dll`, `sl.interposer.dll`, DLL aliases (`nvngx.dll`, `nvngx_dlss.dll`, `nvngx_dlssg.dll`, `nvngx_dlssd.dll`), and Authenticode root cert `bs_ngx_root.json` (`wine_gate = dlss`, `wine_override = native`)
-- **Category:** Upscaling & FrameGen *(Optional)*
+**Blacksmith NVIDIA DLSS / Streamline Patron (`dlss.patron`)** translates NVIDIA NGX / DLSS and Streamline upscaling, denoising, and frame-generation calls directly onto Apple Silicon **MetalFX** through [Blacksmith Forge](https://github.com/frumplethrall/Blacksmith.forge)—enabling titles with built-in DLSS or Streamline support to run native MetalFX temporal upscaling and frame interpolation on macOS.
+
+Built strictly against the [Blacksmith SDK](https://github.com/frumplethrall/Blacksmith.sdk) as a clean-room ABI translation layer, `dlss.patron` bundles ARM64EC and x64 Wine guest shims (`_nvngx.dll`, its DLSS aliases, and `sl.interposer.dll`) that stage atomically into a game prefix at launch and unwind cleanly on exit.
+
+- **Capabilities Provided:** `polish.dlss`, `guest.rpc.dlss`
+- **Dependencies:** Standalone (requires no other Patron)
+- **License:** [MIT License](LICENSE)
 
 ---
 
-## How `dlss.patron` Works
+## How It Works
 
 ```mermaid
 flowchart LR
-    GAME["Windows Game with DLSS / Streamline\n(_nvngx.dll · nvngx_dlss*.dll · sl.interposer.dll)"]
-    ING["Shopkeep Ingress\n(guest.rpc.dlss + Vulkan Interop)"]
-    DLSS["dlss.patron (MH_BUNDLE)\nNGX/Streamline Translation · Halton Jitter · CAS Arbitration"]
-    FG["Blacksmith Forge Doorways\nforge.polish.v1 (Config) · forge.frame.v1 (Anvil Timeline)"]
-    MFX["Apple Silicon MetalFX\n(Temporal Upscaling + Frame Interpolation)"]
+    Game["Windows Game with DLSS / Streamline\n(_nvngx.dll · nvngx_dlss*.dll · sl.interposer.dll)"]
+    Ing["Shopkeep Ingress\n(Guest DLSS Channel & Vulkan Interop)"]
+    DLSS["dlss.patron (MH_BUNDLE)\nNGX / Streamline Translation · Jitter & Sharpening"]
+    Forge["Blacksmith Forge\nCore Polish Config & Anvil GPU Timeline"]
+    MFX["Apple Silicon MetalFX\n(Temporal Upscaling & Frame Interpolation)"]
 
-    GAME --> ING
-    ING --> DLSS
-    DLSS --> FG
-    FG --> MFX
+    Game --> Ing
+    Ing --> DLSS
+    DLSS --> Forge
+    Forge --> MFX
 ```
 
-- **Strict Timeline Ordering:** Creates and configures MetalFX scalers through `"forge.polish.v1"` and schedules every upscale/frame-interpolation pass through `"forge.frame.v1"` (Anvil) so barriers stay locked to the surrounding render passes.
-- **Automatic Prefix Staging & Cleanup:** At game launch, Blacksmith automatically stages `_nvngx.dll`, its `nvngx_dlss*.dll` aliases, `sl.interposer.dll`, and seeds `bs_ngx_root.json` atomically into `system.reg` — unwinding everything cleanly when the game exits.
+- **Timeline-Locked Execution:** Configures MetalFX scalers through Forge's polish doorway and schedules every upscale and frame-interpolation pass onto Anvil's GPU timeline so resource barriers stay synchronized with surrounding render passes.
+- **Atomic Prefix Staging:** Stages the guest NGX/Streamline shims and root verification metadata automatically at game launch and reverts the prefix cleanly on process exit.
+- **Clean-Room Implementation:** Contains zero proprietary NVIDIA SDK source code or binaries—implementing only the public guest ABI boundary over Blacksmith's Wine Patron bridge.
 
 ---
 
